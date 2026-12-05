@@ -70,7 +70,9 @@ class UsageMeter:
             session = self._session_cost if self._cost_known else None
         parts = []
         if last is not None:
-            shown = last.first_token_s if last.first_token_s is not None else last.total_s
+            shown = last.first_token_s
+            if shown is None:
+                shown = last.total_s
             parts.append(f"{shown:.1f}s")
             if last.cost is not None:
                 parts.append(format_cost(last.cost))

@@ -389,7 +389,7 @@ class OverlayWindow(QWidget):
             f"background:{bg}; color:{color}; border:1px solid {border}; "
             "border-radius:7px; padding:4px 8px; font-size:11px;"
         )
-        icon = {"error": "⚠", "warn": "⚠", "info": "ℹ"}.get(level, "⚠")
+        icon = {"error": "⚠", "warn": "⚠", "info": "●"}.get(level, "⚠")
         self._notice.setText(f"{icon}  {text}")
         self._notice.setToolTip(detail if detail and detail != text else "")
         self._notice.setVisible(True)
@@ -475,7 +475,9 @@ class OverlayWindow(QWidget):
         self.hide()
 
     # --- Answer streaming lifecycle + history navigation --------------------
-    def notify_question(self, hint: str = "Press Ctrl+Alt+A or click it to answer") -> None:
+    def notify_question(
+        self, hint: str = "Press Ctrl+Alt+A or click it to answer"
+    ) -> None:
         """Show the subtle 'this looks like a question' prompt + state."""
         self._question_pending = True
         self._question_hint.setText("❓  " + hint)

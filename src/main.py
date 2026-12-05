@@ -26,16 +26,18 @@ from dotenv import load_dotenv
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
-from src.ai.client import make_client, model_id
+from src.ai.client import api_key_present, make_client, model_id, save_api_key
 from src.ai.context import build_system_prompt, load_context
 from src.ai.conversation import Conversation
 from src.ai.screen import capture_monitor_png
 from src.ai.worker import StreamWorker
-from src.config import load_config
+from src.config import load_config, save_user_settings
 from src.core.errors import friendly_error
 from src.core.instance import acquire_single_instance
 from src.core.pipeline import Pipeline
+from src.core.usage import UsageMeter
 from src.overlay.hotkeys import HotkeyManager
+from src.overlay.settings import SettingsDialog
 from src.overlay.window import OverlayWindow
 from src.platform import os_name, shield_capability
 
@@ -205,6 +207,7 @@ def _print_hotkey_help(hk: HotkeyManager) -> None:
     print(f"  EMERGENCY ERASE ..... {labels['emergency_erase']}")
     print(f"  show / hide ......... {labels['toggle_visible']}")
     print(f"  click-through toggle  {labels['toggle_clickthrough']}")
+    print(f"  SETTINGS ............ {labels['open_settings']}")
     print(f"  move ................ {labels['move_left']} / Right / Up / Down")
     print(f"  quit ................ {labels['quit']}")
     if hk.failures:
@@ -289,6 +292,11 @@ def main() -> int:
     # --- OpenRouter wiring (lazy: only built when a network action first fires)
     _client: dict = {"c": None}
     _conv: dict = {"c": None}
+    meter = UsageMeter()  # response time + cost, shown in the status row
+
+    def refresh_usage() -> None:
+        win.set_usage_text(meter.summary())
+
     _workers: set[StreamWorker] = set()
     _state = {"busy": False, "closing": False}
 
@@ -305,6 +313,7 @@ def main() -> int:
                 model=model_id(str(cfg.get("ai.model", "openai/gpt-5.2"))),
                 max_tokens=int(cfg.get("ai.max_answer_tokens", 900)),
                 system=build_system_prompt(notes),
+                meter=meter,
             )
         return _conv["c"]
 
@@ -341,6 +350,7 @@ def main() -> int:
         def _done():
             win.commit_answer()  # store this turn in the browsable history
             win.set_status("claude", "ready")
+            refresh_usage()
             _state["busy"] = False
             _workers.discard(worker)
             if _requests:
@@ -351,6 +361,7 @@ def main() -> int:
             win.commit_answer()
             win.set_status("claude", "error")
             report_error(msg)
+            refresh_usage()
             _state["busy"] = False
             _workers.discard(worker)
             if _requests:
@@ -365,22 +376,35 @@ def main() -> int:
     # `_pending` is only the speech SINCE the last answer — i.e. the current
     # question. Answering consumes `_pending` and clears it, so we're instantly
     # ready for the next question no matter when it comes.
-    _heard: deque[str] = deque(maxlen=8)
-    _pending: list[str] = []
+    # Each entry is (text, is_question).
+    _heard: deque[tuple[str, bool]] = deque(maxlen=8)
+    _pending: list[tuple[str, bool]] = []
     _auto = {"on": bool(cfg.get("ai.auto_answer", True))}
-    _auto_delay = int(cfg.get("ai.auto_answer_delay_ms", 900))
     _auto_timer = QTimer()
     _auto_timer.setSingleShot(True)
 
-    def _pending_has_question() -> bool:
-        return any(looks_like_question(p) for p in _pending)
+    def _auto_delay() -> int:
+        return int(cfg.get("ai.auto_answer_delay_ms", 900))
 
-    def on_transcript(text: str) -> None:
-        _heard.append(text)
-        _pending.append(text)
+    def _pending_has_question() -> bool:
+        return any(is_q for _, is_q in _pending)
+
+    def classify(text: str, model_flag: bool | None) -> bool:
+        """The model's tag when enabled and present; keyword rules otherwise."""
+        use_model = cfg.get("ai.question_detection", "model") == "model"
+        if use_model and model_flag is not None:
+            return bool(model_flag)
+        return looks_like_question(text)
+
+    def on_transcript(text: str, model_flag: object = None) -> None:
+        flag = model_flag if isinstance(model_flag, bool) else None
+        entry = (text, classify(text, flag))
+        _heard.append(entry)
+        _pending.append(entry)
         if len(_pending) > 12:  # cap if a question is never answered
             del _pending[:-12]
-        win.set_transcript(" ".join(_heard))
+        win.set_transcript_lines(list(_heard))
+        refresh_usage()  # transcription adds to the session cost
 
         is_q = _pending_has_question()
         if _auto["on"]:
@@ -389,7 +413,7 @@ def main() -> int:
             if is_q or _auto_timer.isActive():
                 if is_q:
                     win.notify_question("Question detected — answering when you stop…")
-                _auto_timer.start(_auto_delay)
+                _auto_timer.start(_auto_delay())
             else:
                 win.clear_question()
         else:
@@ -421,7 +445,7 @@ def main() -> int:
 
     def answer_last_spoken() -> None:
         """Answer the current question (speech since the last answer)."""
-        question = " ".join(_pending).strip()
+        question = " ".join(text for text, _ in _pending).strip()
         if not question:
             win.focus_input()  # nothing new heard — let them type
             return
@@ -431,6 +455,16 @@ def main() -> int:
         _pending.clear()  # consumed — ready for the next question immediately
         win.clear_question()
         stream_into_answer(lambda: conv.ask_stream(question))
+
+    def on_line_clicked(text: str) -> None:
+        """Answer exactly the clicked transcript line (e.g. a missed question)."""
+        conv = conversation_or_report()
+        if conv is None:
+            return
+        _auto_timer.stop()
+        _pending.clear()  # it's being answered now; don't answer it twice
+        win.clear_question()
+        stream_into_answer(lambda: conv.ask_stream(text))
 
     def on_question(text: str) -> None:
         conv = conversation_or_report()
@@ -482,6 +516,7 @@ def main() -> int:
         stream_into_answer(screen_answer)
 
     win.submitted.connect(on_question)
+    win.answer_line.connect(on_line_clicked)
     win.followup.connect(on_followup)
     win.set_auto(_auto["on"])
 
@@ -503,14 +538,18 @@ def main() -> int:
 
     # --- live audio pipeline (capture -> VAD -> transcription) ----------------
     # Skipped in --demo so the placeholder text isn't overwritten by real audio.
-    pipeline: Pipeline | None = None
-    if not args.demo:
+    _pipe: dict[str, Pipeline | None] = {"p": None}
+
+    def start_pipeline() -> None:
+        if args.demo or _pipe["p"] is not None:
+            return
         try:
-            pipeline = Pipeline(cfg, get_client())  # light: no model load yet
+            pipeline = Pipeline(cfg, get_client(), meter=meter)  # no model load yet
             pipeline.status.connect(win.set_status)
             pipeline.transcript.connect(on_transcript)
             pipeline.error.connect(on_pipeline_message)
             app.aboutToQuit.connect(pipeline.stop)
+            _pipe["p"] = pipeline
             # Load the VAD (imports torch, ~1-2s) and start capture on a
             # BACKGROUND thread so the overlay is visible and interactive
             # immediately — status shows loading → ready as it comes up.
@@ -520,6 +559,89 @@ def main() -> int:
         except Exception as e:  # noqa: BLE001 - e.g. missing key / no loopback
             win.set_status("stt", "error")
             report_error(f"Listening not started: {type(e).__name__}: {e}")
+
+    start_pipeline()
+
+    # --- settings window (Ctrl+Alt+,) ----------------------------------------
+    def test_connection(key: str | None, model: str) -> tuple[bool, str]:
+        client = make_client(api_key=key, timeout=20.0, max_retries=0)
+        try:
+            client.chat.completions.create(
+                model=model_id(model),
+                messages=[{"role": "user", "content": "Reply with the word OK."}],
+                max_completion_tokens=64,
+            )
+        except Exception as e:  # noqa: BLE001
+            return False, friendly_error(f"{type(e).__name__}: {e}")
+        finally:
+            client.close()
+        return True, f"Connected. {model_id(model)} answered."
+
+    def apply_settings(changes: dict, new_key: str | None) -> None:
+        if new_key:
+            try:
+                save_api_key(new_key)
+            except Exception as e:  # noqa: BLE001
+                report_error(f"Couldn't save the API key: {e}")
+                return
+            _client["c"] = None  # rebuild with the new key on next use
+            if _conv["c"] is not None:
+                _conv["c"].client = get_client()
+            if _pipe["p"] is not None:
+                _pipe["p"].transcriber.client = get_client()
+        for dotted, value in changes.items():
+            cfg.set(dotted, value)
+        if changes:
+            try:
+                save_user_settings(changes)
+            except Exception as e:  # noqa: BLE001
+                report_error(f"Settings applied but not saved: {e}")
+        # Apply live.
+        conv = _conv["c"]
+        if conv is not None:
+            conv.model = model_id(str(cfg.get("ai.model")))
+            conv.max_tokens = int(cfg.get("ai.max_answer_tokens", 1500))
+        pipe = _pipe["p"]
+        if pipe is not None:
+            pipe.transcriber.model = str(cfg.get("stt.model"))
+            pipe.transcriber.language = str(cfg.get("stt.language", "en"))
+            pipe.transcriber.tag_questions = (
+                cfg.get("ai.question_detection", "model") == "model"
+            )
+        if "ai.auto_answer" in changes:
+            _auto["on"] = bool(cfg.get("ai.auto_answer"))
+            win.set_auto(_auto["on"])
+            if not _auto["on"]:
+                _auto_timer.stop()
+                win.clear_question()
+        win.apply_appearance()
+        refresh_usage()
+        if new_key or changes:
+            win.show_notice("Settings saved.", "info")
+        if new_key:
+            start_pipeline()  # listening may not have started without a key
+
+    _settings: dict[str, SettingsDialog | None] = {"d": None}
+
+    def open_settings() -> None:
+        dlg = _settings["d"]
+        if dlg is None:
+            dlg = SettingsDialog(
+                cfg,
+                hotkey_labels=hk.labels(),
+                on_save=apply_settings,
+                test_connection=test_connection,
+                key_present=api_key_present,
+            )
+            _settings["d"] = dlg
+        if dlg.isVisible():
+            dlg.raise_()
+            dlg.activateWindow()
+            return
+        dlg.load_values()
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
 
     # --- global hotkeys ------------------------------------------------------
     hk = HotkeyManager()
@@ -539,8 +661,11 @@ def main() -> int:
             win.history_next()
         elif action == "answer_now":
             answer_last_spoken()
+        elif action == "open_settings":
+            open_settings()
         elif action == "toggle_auto":
             _auto["on"] = not _auto["on"]
+            cfg.set("ai.auto_answer", _auto["on"])  # in memory; Settings shows it
             win.set_auto(_auto["on"])
             if not _auto["on"]:
                 _auto_timer.stop()
@@ -556,6 +681,11 @@ def main() -> int:
     hk.start()
     app.aboutToQuit.connect(hk.stop)
     _print_hotkey_help(hk)
+
+    if not args.demo and not api_key_present():
+        # First run: there's nothing useful to do without a key.
+        win.show_notice("Add your OpenRouter API key in Settings to start.", "warn")
+        QTimer.singleShot(300, open_settings)
 
     if args.seconds > 0 and not args.hold:
         QTimer.singleShot(int(args.seconds * 1000), QApplication.quit)

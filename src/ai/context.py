@@ -40,9 +40,7 @@ def load_context(max_tokens: int, directory: Path = CONTEXT_DIR) -> ContextNotes
     paths = sorted(
         p
         for p in directory.iterdir()
-        if p.is_file()
-        and p.suffix.lower() in _SUFFIXES
-        and p.name.lower() not in _SKIP
+        if p.is_file() and p.suffix.lower() in _SUFFIXES and p.name.lower() not in _SKIP
     )
     parts, files = [], []
     for p in paths:
