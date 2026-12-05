@@ -57,6 +57,7 @@ class Pipeline(QObject):
             language=str(cfg.get("stt.language", "en")),
             tag_questions=cfg.get("ai.question_detection", "model") == "model",
             meter=meter,
+            hedge_after_s=float(cfg.get("stt.hedge_after_s", 2.5)),
         )
         self.vad: StreamingVAD | None = None
         self._stop = threading.Event()

@@ -37,6 +37,9 @@ DEFAULTS: dict[str, Any] = {
         "model": "google/gemini-3.5-flash-lite",
         "language": "en",
         "parallel": 3,  # chunks transcribed at once (keeps up with fast talkers)
+        # Send a backup request if one hasn't answered in this many seconds
+        # (guards against occasional 10s+ stalls). 0 = off.
+        "hedge_after_s": 2.5,
     },
     "audio": {
         "frame_ms": 30,

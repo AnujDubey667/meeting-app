@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import io
 import re
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 import numpy as np
 import soundfile as sf
@@ -71,12 +72,18 @@ class Transcriber:
         language: str = "en",
         tag_questions: bool = False,
         meter: UsageMeter | None = None,
+        hedge_after_s: float = 0.0,
     ):
         self.client = client
         self.model = model
         self.language = language
         self.tag_questions = tag_questions
         self.meter = meter
+        # Tail-latency guard: if a request hasn't answered in hedge_after_s,
+        # send an identical backup and take whichever finishes first. Cloud
+        # calls occasionally stall for 10s+; in a live meeting that's fatal.
+        self.hedge_after_s = hedge_after_s
+        self._hedge_pool: ThreadPoolExecutor | None = None
 
     def transcribe(self, mono16k: np.ndarray) -> str:
         return self.transcribe_tagged(mono16k)[0]
@@ -85,8 +92,40 @@ class Transcriber:
         """Return (text, is_question). is_question is None when not tagged."""
         tagging = self.tag_questions
         prompt = _PROMPT.format(lang=self.language) + (_TAG_PROMPT if tagging else "")
-        wav = utterance_to_wav_bytes(mono16k)
-        resp = self.client.chat.completions.create(
+        b64 = base64.b64encode(utterance_to_wav_bytes(mono16k)).decode("ascii")
+        resp = self._request_hedged(prompt, b64)
+        if self.meter is not None:
+            self.meter.add_call(cost_of(getattr(resp, "usage", None)))
+        raw = (resp.choices[0].message.content or "") if resp.choices else ""
+        text, is_q = split_question_tag(raw) if tagging else (raw.strip(), None)
+        if not text or text.lower() in _HALLUCINATIONS:
+            return "", None
+        return text, is_q
+
+    def _request_hedged(self, prompt: str, b64: str):
+        if self.hedge_after_s <= 0:
+            return self._request(prompt, b64)
+        if self._hedge_pool is None:
+            self._hedge_pool = ThreadPoolExecutor(6, thread_name_prefix="stt-hedge")
+        first = self._hedge_pool.submit(self._request, prompt, b64)
+        done, _ = wait([first], timeout=self.hedge_after_s)
+        if done:
+            return first.result()
+        backup = self._hedge_pool.submit(self._request, prompt, b64)
+        pending = {first, backup}
+        error: BaseException | None = None
+        while pending:
+            done, pending = wait(pending, return_when=FIRST_COMPLETED)
+            for fut in done:
+                try:
+                    return fut.result()  # the loser keeps running; ignored
+                except Exception as e:  # noqa: BLE001 - try the other one
+                    error = e
+        assert error is not None  # noqa: S101
+        raise error
+
+    def _request(self, prompt: str, b64: str):
+        return self.client.chat.completions.create(
             model=self.model,
             messages=[
                 {
@@ -95,10 +134,7 @@ class Transcriber:
                         {"type": "text", "text": prompt},
                         {
                             "type": "input_audio",
-                            "input_audio": {
-                                "data": base64.b64encode(wav).decode("ascii"),
-                                "format": "wav",
-                            },
+                            "input_audio": {"data": b64, "format": "wav"},
                         },
                     ],
                 }
@@ -106,10 +142,3 @@ class Transcriber:
             temperature=0,
             extra_body=usage_request_body(),
         )
-        if self.meter is not None:
-            self.meter.add_call(cost_of(getattr(resp, "usage", None)))
-        raw = (resp.choices[0].message.content or "") if resp.choices else ""
-        text, is_q = split_question_tag(raw) if tagging else (raw.strip(), None)
-        if not text or text.lower() in _HALLUCINATIONS:
-            return "", None
-        return text, is_q
