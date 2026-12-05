@@ -53,7 +53,7 @@ class Pipeline(QObject):
         )
         self.transcriber = Transcriber(
             client,
-            model=str(cfg.get("stt.model", "google/gemini-3.5-flash-lite")),
+            model=str(cfg.get("stt.model", "google/gemini-3.1-flash-lite")),
             language=str(cfg.get("stt.language", "en")),
             tag_questions=cfg.get("ai.question_detection", "model") == "model",
             meter=meter,

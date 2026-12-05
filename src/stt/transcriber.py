@@ -1,7 +1,7 @@
 """Transcribe an utterance with an audio-capable chat model via OpenRouter.
 
 Takes 16 kHz mono float32, encodes an in-memory 16-bit WAV, and sends it as an
-input_audio part to chat.completions (default google/gemini-3.5-flash-lite).
+input_audio part to chat.completions (default google/gemini-3.1-flash-lite).
 OpenRouter has no audio.transcriptions endpoint, so a chat model does the job.
 Filters out empty results and a few common silence/hallucination artifacts.
 """

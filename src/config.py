@@ -34,7 +34,7 @@ DEFAULTS: dict[str, Any] = {
     },
     "stt": {
         "provider": "openrouter",
-        "model": "google/gemini-3.5-flash-lite",
+        "model": "google/gemini-3.1-flash-lite",
         "language": "en",
         "parallel": 3,  # chunks transcribed at once (keeps up with fast talkers)
         # Send a backup request if one hasn't answered in this many seconds

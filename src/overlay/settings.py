@@ -176,7 +176,7 @@ class SettingsDialog(QDialog):
         # Listening
         box, form = self._group("Listening")
         self._stt_model = QLineEdit()
-        self._stt_model.setPlaceholderText("e.g. google/gemini-3.5-flash-lite")
+        self._stt_model.setPlaceholderText("e.g. google/gemini-3.1-flash-lite")
         form.addRow("Transcription model", self._stt_model)
         self._language = QLineEdit()
         self._language.setPlaceholderText("e.g. en")

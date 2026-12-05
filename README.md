@@ -258,7 +258,7 @@ defaults in `src/config.py`. Values saved from the Settings window go to
 | `ai.auto_answer_delay_ms` | `700` | Silence after the speaker stops before auto-answer starts |
 | `audio.chunk_pause_ms` | `300` | Pause that cuts speech into chunks transcribed while they keep talking (lower = faster) |
 | `ai.question_detection` | `model` | `model`: the transcription model tags questions (more accurate, tiny extra cost); `keywords`: local word rules |
-| `stt.model` | `google/gemini-3.5-flash-lite` | Transcription model, as an OpenRouter id (`google/gemini-3.5-flash` is higher quality) |
+| `stt.model` | `google/gemini-3.1-flash-lite` | Transcription model, as an OpenRouter id. Chosen for speed and accuracy; must transcribe, not answer (e.g. `openai/gpt-audio-mini` answers instead) |
 | `audio.input_device` | `""` | Pin capture to a device by name substring; empty = auto |
 | `overlay.anchor` | `top-right` | Corner the overlay anchors to |
 | `overlay.opacity` | `0.92` | Window opacity (0–1) |
