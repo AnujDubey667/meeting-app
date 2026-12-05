@@ -164,7 +164,11 @@ class SettingsDialog(QDialog):
         self._delay.setRange(300, 5000)
         self._delay.setSingleStep(100)
         self._delay.setSuffix(" ms")
-        form.addRow("Wait before answering", self._delay)
+        self._delay.setToolTip(
+            "How long the speaker must be silent before auto-answer starts. "
+            "Lower is faster but may answer during a pause mid-question."
+        )
+        form.addRow("Silence before answering", self._delay)
         self._screen = QCheckBox("Allow screen analysis (sends a screenshot)")
         form.addRow("Screen", self._screen)
         col.addWidget(box)
@@ -280,7 +284,7 @@ class SettingsDialog(QDialog):
         self._model.setText(str(c.get("ai.model", "")))
         self._max_tokens.setValue(int(c.get("ai.max_answer_tokens", 1500)))
         self._auto.setChecked(bool(c.get("ai.auto_answer", True)))
-        self._delay.setValue(int(c.get("ai.auto_answer_delay_ms", 900)))
+        self._delay.setValue(int(c.get("ai.auto_answer_delay_ms", 700)))
         idx = self._detection.findData(c.get("ai.question_detection", "model"))
         self._detection.setCurrentIndex(max(0, idx))
         self._screen.setChecked(bool(c.get("screen.enabled", True)))

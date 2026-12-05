@@ -384,7 +384,8 @@ def main() -> int:
     _auto_timer.setSingleShot(True)
 
     def _auto_delay() -> int:
-        return int(cfg.get("ai.auto_answer_delay_ms", 900))
+        """Silence (ms since speech was last heard) that ends a turn."""
+        return int(cfg.get("ai.auto_answer_delay_ms", 700))
 
     def _pending_has_question() -> bool:
         return any(is_q for _, is_q in _pending)
@@ -408,12 +409,12 @@ def main() -> int:
 
         is_q = _pending_has_question()
         if _auto["on"]:
-            # Re-arm the settle timer on ANY new speech; only answer once the
-            # speaker has actually stopped (no new utterance for _auto_delay).
+            # Watch for the end of the turn; auto_fire answers the moment the
+            # speaker has stopped and the last words are transcribed.
             if is_q or _auto_timer.isActive():
                 if is_q:
-                    win.notify_question("Question detected — answering when you stop…")
-                _auto_timer.start(_auto_delay())
+                    win.notify_question("Question detected — answering when they stop…")
+                _auto_timer.start(0)
             else:
                 win.clear_question()
         else:
@@ -423,12 +424,20 @@ def main() -> int:
                 win.clear_question()
 
     def auto_fire() -> None:
-        """Fires after the speaker has been silent for _auto_delay."""
+        """Answer as soon as the turn is over: nobody has spoken for
+        _auto_delay() and every chunk of the question has been transcribed.
+        Polls briefly until then (cheap: two reads, no network)."""
         if not _auto["on"] or not _pending_has_question():
             win.clear_question()
             return
+        pipe = _pipe["p"]
+        if pipe is not None and (
+            pipe.in_flight() > 0 or pipe.seconds_since_speech() * 1000 < _auto_delay()
+        ):
+            _auto_timer.start(60)  # still talking or still transcribing
+            return
         if _state["busy"]:
-            _auto_timer.start(400)  # a response is streaming; retry shortly
+            _auto_timer.start(150)  # a response is streaming; retry shortly
             return
         answer_last_spoken()
 

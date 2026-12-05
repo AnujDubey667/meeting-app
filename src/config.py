@@ -36,6 +36,7 @@ DEFAULTS: dict[str, Any] = {
         "provider": "openrouter",
         "model": "google/gemini-3.5-flash-lite",
         "language": "en",
+        "parallel": 3,  # chunks transcribed at once (keeps up with fast talkers)
     },
     "audio": {
         "frame_ms": 30,
@@ -43,6 +44,10 @@ DEFAULTS: dict[str, Any] = {
         "silence_timeout_ms": 700,
         "min_speech_ms": 250,
         "max_utterance_s": 18,
+        # Cut speech into chunks at short pauses (once a chunk is this long) so
+        # it's transcribed while the speaker is still talking. Lower = faster.
+        "chunk_pause_ms": 300,
+        "chunk_min_ms": 1000,
         "ring_buffer_seconds": 30,
         # Proactive default-device-switch polling (0 = off). Off by default:
         # unplug/disconnect is already covered by read-error recovery, and the
@@ -60,7 +65,7 @@ DEFAULTS: dict[str, Any] = {
         "max_answer_tokens": 1500,  # full answers (+ gpt-5 reasoning headroom)
         "max_context_tokens": 2500,  # cap on context/*.md notes (~4 chars/token)
         "auto_answer": True,  # answer automatically when they stop talking
-        "auto_answer_delay_ms": 900,  # silence to wait for before auto-answering
+        "auto_answer_delay_ms": 700,  # silence after speech that ends a turn
         # How to spot a question: "model" asks the transcription model to tag
         # each utterance (catches "Tell me about..." style requests); "keywords"
         # uses the local word-pattern rules only (no extra tokens).

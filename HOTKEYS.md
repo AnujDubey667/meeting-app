@@ -30,7 +30,7 @@ obvious on a shared screen).
   panel (Ctrl + Alt + H brings it back). Esc never quits the app.
 
 ### Transcript
-- Lines that look like questions are highlighted with ❓.
+- Plain text; questions are detected silently in the background.
 - **Click any line** to answer exactly that line (click-through must be off).
 
 ### The typical interview flow

@@ -29,6 +29,8 @@ audio:
   silence_timeout_ms: 700
   min_speech_ms: 250
   max_utterance_s: 18
+  chunk_pause_ms: 300       # transcribe each phrase while they keep talking (latency)
+  chunk_min_ms: 1000        # ...once the phrase is at least this long
   ring_buffer_seconds: 30   # drop-OLDEST on overflow + backlog status
   # Pin capture to a device by name substring; empty = auto-detect.
   # Windows: leave empty (WASAPI loopback is found automatically).
@@ -43,7 +45,7 @@ ai:
   max_answer_tokens: 1500        # full answers, with gpt-5 reasoning-token headroom
   max_context_tokens: 2500      # cap on your context/*.md notes (~4 chars/token); warns if cut
   auto_answer: true              # auto-answer when the speaker stops (Ctrl+Alt+Space toggles)
-  auto_answer_delay_ms: 900      # how long they must stop talking before it answers
+  auto_answer_delay_ms: 700      # silence after they stop talking before it answers
   # How to spot a question: "model" has the transcription model tag each line
   # (catches "I'd love to hear how you..."), "keywords" uses free local rules.
   question_detection: model

@@ -215,9 +215,9 @@ The panel also has a chat box (type + Enter) and follow-up buttons
 **Esc** in the panel clears a half-typed question, or hides the panel if the box
 is empty. It never quits.
 
-The transcript highlights lines that look like questions (❓). **Click any line**
-to answer exactly that line, which is handy when auto-answer missed one or
-picked up the wrong thing.
+Questions are detected silently; the transcript stays plain text. **Click any
+line** to answer exactly that line, which is handy when auto-answer missed one
+or picked up the wrong thing.
 
 The status row shows the last answer's **response time** (until its first words
 appear), its **cost**, and the **session total** including transcription. Costs
@@ -255,7 +255,8 @@ defaults in `src/config.py`. Values saved from the Settings window go to
 | `ai.model` | `openai/gpt-5.2` | Answer model, as an OpenRouter id (needs vision for screen analysis) |
 | `ai.max_context_tokens` | `2500` | Cap on your `context/` notes (~4 characters per token) |
 | `ai.auto_answer` | `true` | Auto-answer when the speaker stops |
-| `ai.auto_answer_delay_ms` | `900` | Silence to wait for before auto-answering |
+| `ai.auto_answer_delay_ms` | `700` | Silence after the speaker stops before auto-answer starts |
+| `audio.chunk_pause_ms` | `300` | Pause that cuts speech into chunks transcribed while they keep talking (lower = faster) |
 | `ai.question_detection` | `model` | `model`: the transcription model tags questions (more accurate, tiny extra cost); `keywords`: local word rules |
 | `stt.model` | `google/gemini-3.5-flash-lite` | Transcription model, as an OpenRouter id (`google/gemini-3.5-flash` is higher quality) |
 | `audio.input_device` | `""` | Pin capture to a device by name substring; empty = auto |

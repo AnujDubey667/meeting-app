@@ -11,6 +11,14 @@ State machine per 512-sample frame (~32 ms at 16 kHz, the size Silero requires):
 - In speech: append frames; reset the silence timer on speech; when trailing
   silence exceeds `silence_timeout`, flush the utterance. Also hard-flush when
   it exceeds `max_utterance` so a monologue still gets transcribed in chunks.
+
+Latency: waiting for the whole turn before transcribing anything made the
+answer arrive seconds after the speaker stopped. So once a run of speech is at
+least `chunk_min` long, a short pause (`chunk_pause`, e.g. 300 ms between
+phrases) already cuts it into a chunk that is transcribed WHILE the speaker
+keeps talking. When they stop, only the last few words are left to transcribe.
+End of turn is decided separately, by the caller, from `speech_frames`
+(how recently speech was heard), not from where chunks were cut.
 """
 
 from __future__ import annotations
@@ -35,6 +43,8 @@ class StreamingVAD:
             int(cfg.get("audio.silence_timeout_ms", 700)) * SR // 1000
         )
         self.max_utt = int(cfg.get("audio.max_utterance_s", 18)) * SR
+        self.chunk_pause = int(cfg.get("audio.chunk_pause_ms", 300)) * SR // 1000
+        self.chunk_min = int(cfg.get("audio.chunk_min_ms", 1000)) * SR // 1000
         pad_ms = 96
         self._pad_frames = max(1, pad_ms * SR // 1000 // WINDOW)
 
@@ -47,6 +57,9 @@ class StreamingVAD:
         self._in_speech = False
         self._silence = 0
         self._cur_len = 0
+        # Running count of frames scored as speech. The pipeline watches it
+        # change to know when someone last spoke (end-of-turn detection).
+        self.speech_frames = 0
 
     def feed(self, mono: np.ndarray) -> list[np.ndarray]:
         """Feed 16 kHz mono audio; return any utterances that completed."""
@@ -66,6 +79,8 @@ class StreamingVAD:
         return out
 
     def _step(self, frame: np.ndarray, speech: bool, out: list) -> None:
+        if speech:
+            self.speech_frames += 1
         if not self._in_speech:
             self._pre.append(frame)
             if speech:
@@ -80,8 +95,13 @@ class StreamingVAD:
                 self._silence = 0
             else:
                 self._silence += WINDOW
-                if self._silence >= self.silence_timeout:
-                    utt = self._flush()
+                long_enough = self._cur_len >= self.chunk_min
+                if self._silence >= self.silence_timeout or (
+                    long_enough and self._silence >= self.chunk_pause
+                ):
+                    # A chunk mid-turn keeps the model's state: it's the same
+                    # speaker, just a breath between phrases.
+                    utt = self._flush(reset_model=not long_enough)
                     if utt is not None:
                         out.append(utt)
                     return
@@ -90,14 +110,15 @@ class StreamingVAD:
                 if utt is not None:
                     out.append(utt)
 
-    def _flush(self) -> np.ndarray | None:
+    def _flush(self, reset_model: bool = True) -> np.ndarray | None:
         frames = self._cur
         self._in_speech = False
         self._silence = 0
         self._cur = []
         self._cur_len = 0
         self._pre.clear()
-        self.model.reset_states()  # reset LSTM state between utterances
+        if reset_model:
+            self.model.reset_states()  # reset LSTM state between utterances
         if not frames:
             return None
         utt = np.concatenate(frames)

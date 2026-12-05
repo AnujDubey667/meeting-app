@@ -24,7 +24,9 @@ class PipelineIdleTests(unittest.TestCase):
         pipeline._stop.is_set.side_effect = [False, False, True]
         with patch("src.core.pipeline.time.monotonic", side_effect=[0, 1, 2]):
             pipeline._run()
-        pipeline._exec.submit.assert_called_once_with(pipeline._transcribe, utterance)
+        pipeline._exec.submit.assert_called_once_with(
+            pipeline._transcribe, 0, utterance
+        )
 
     def test_short_gap_does_not_split_speech(self):
         pipeline = self.make_pipeline()
@@ -33,6 +35,39 @@ class PipelineIdleTests(unittest.TestCase):
             pipeline._run()
         pipeline.vad.flush_final.assert_not_called()
         pipeline._exec.submit.assert_not_called()
+
+
+class OrderedDeliveryTests(unittest.TestCase):
+    def make(self):
+        with patch("src.core.pipeline.ThreadPoolExecutor"):
+            pipeline = Pipeline(Config({}), Mock())
+        got = []
+        pipeline.transcript.connect(lambda text, q: got.append((text, q)))
+        return pipeline, got
+
+    def test_parallel_results_are_emitted_in_spoken_order(self):
+        pipeline, got = self.make()
+        for _ in range(3):
+            pipeline._submit(object())
+        self.assertEqual(pipeline.in_flight(), 3)
+        pipeline._deliver(2, ("third", None))
+        pipeline._deliver(1, ("second", True))
+        self.assertEqual(got, [])  # waiting for chunk 0
+        pipeline._deliver(0, ("first", False))
+        self.assertEqual(got, [("first", False), ("second", True), ("third", None)])
+        self.assertEqual(pipeline.in_flight(), 0)
+
+    def test_failed_chunk_does_not_block_later_ones(self):
+        pipeline, got = self.make()
+        pipeline._submit(object())
+        pipeline._submit(object())
+        pipeline._deliver(1, ("after", None))
+        pipeline._deliver(0, None)  # transcription failed / empty
+        self.assertEqual(got, [("after", None)])
+
+    def test_never_heard_speech_is_infinitely_quiet(self):
+        pipeline, _ = self.make()
+        self.assertEqual(pipeline.seconds_since_speech(), float("inf"))
 
 
 if __name__ == "__main__":

@@ -284,16 +284,17 @@ class OverlayWindow(QWidget):
         self._transcript.moveCursor(self._transcript.textCursor().MoveOperation.End)
 
     def set_transcript_lines(self, lines: list[tuple[str, bool]]) -> None:
-        """Heard utterances as clickable lines; questions are highlighted."""
+        """Heard utterances as plain-looking, clickable lines.
+
+        Question detection happens silently (it drives auto-answer); the
+        transcript itself stays undecorated so it doesn't pull your eye.
+        """
         self._lines = [text for text, _ in lines]
-        rows = []
-        for i, (text, is_q) in enumerate(lines):
-            color = "#e3b341" if is_q else "#c9d1d9"
-            mark = "❓ " if is_q else ""
-            rows.append(
-                f'<a href="line:{i}" style="color:{color}; text-decoration:none;">'
-                f"{mark}{html.escape(text)}</a>"
-            )
+        rows = [
+            f'<a href="line:{i}" style="color:#c9d1d9; text-decoration:none;">'
+            f"{html.escape(text)}</a>"
+            for i, (text, _) in enumerate(lines)
+        ]
         self._transcript.setHtml("<br>".join(rows))
         self._transcript.moveCursor(self._transcript.textCursor().MoveOperation.End)
 
@@ -480,7 +481,7 @@ class OverlayWindow(QWidget):
     ) -> None:
         """Show the subtle 'this looks like a question' prompt + state."""
         self._question_pending = True
-        self._question_hint.setText("❓  " + hint)
+        self._question_hint.setText(hint)
         self._question_hint.setVisible(True)
         self._resolve_state()
 
