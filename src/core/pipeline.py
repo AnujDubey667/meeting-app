@@ -2,7 +2,7 @@
 
 Runs a worker thread that drains the capture ring buffer, converts to 16 kHz
 mono, runs Silero VAD to cut complete utterances, and transcribes each via
-OpenAI. Transcription happens on a single background worker so the drain/VAD
+OpenRouter. Transcription happens on a single background worker so the drain/VAD
 loop never blocks (and transcripts stay in order).
 
 It's a QObject: results are delivered as Qt signals (`status`, `transcript`,
@@ -33,10 +33,12 @@ if TYPE_CHECKING:
 
 class Pipeline(QObject):
     status = Signal(str, str)  # (field, state) for the overlay status row
-    transcript = Signal(str)  # a completed transcribed utterance
+    # A completed utterance: (text, is_question). is_question is True/False when
+    # the transcription model tagged it, or None (caller falls back to rules).
+    transcript = Signal(str, object)
     error = Signal(str)
 
-    def __init__(self, cfg: Config, client):
+    def __init__(self, cfg: Config, client, meter=None):
         super().__init__()
         self._cfg = cfg
         self.capture = AudioCapture(
@@ -48,6 +50,8 @@ class Pipeline(QObject):
             client,
             model=str(cfg.get("stt.model", "google/gemini-3.5-flash-lite")),
             language=str(cfg.get("stt.language", "en")),
+            tag_questions=cfg.get("ai.question_detection", "model") == "model",
+            meter=meter,
         )
         self.vad: StreamingVAD | None = None
         self._stop = threading.Event()
@@ -98,7 +102,7 @@ class Pipeline(QObject):
         if self._stop.is_set():
             return
         try:
-            text = self.transcriber.transcribe(utt)
+            text, is_q = self.transcriber.transcribe_tagged(utt)
         except Exception as e:  # noqa: BLE001
             # A single failed transcription is recoverable — the SDK already
             # retried transient errors. Log it, but keep STT "ready" so one bad
@@ -107,7 +111,7 @@ class Pipeline(QObject):
             self.status.emit("stt", "ready")
             return
         if text and not self._stop.is_set():
-            self.transcript.emit(text)
+            self.transcript.emit(text, is_q)
 
     def stop(self) -> None:
         self._stop.set()

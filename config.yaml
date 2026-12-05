@@ -36,15 +36,15 @@ audio:
 
 ai:
   provider: openrouter
-  model: openai/gpt-5.2               # best available; supports vision (screen) + code
+  model: openai/gpt-5.2               # OpenRouter model id; must support vision (screen) + code
   max_answer_tokens: 1500        # full answers, with gpt-5 reasoning-token headroom
-  max_context_tokens: 2500      # hard cap on context/*.md (visible truncation)
+  max_context_tokens: 2500      # cap on your context/*.md notes (~4 chars/token); warns if cut
   auto_answer: true              # auto-answer when the speaker stops (Ctrl+Alt+Space toggles)
   auto_answer_delay_ms: 900      # how long they must stop talking before it answers
 
 screen:
-  # Screen analysis: Ctrl+Alt+S grabs the target monitor and asks GPT-4o vision.
-  # NOTE: this sends a screenshot of your screen to OpenAI.
+  # Screen analysis: Ctrl+Alt+S grabs the target monitor and asks ai.model about it.
+  # NOTE: this sends a screenshot of your screen to OpenRouter (and the model's vendor).
   enabled: true
   target_monitor: 0
   question: "Look at my screen and help me respond. What should I say?"

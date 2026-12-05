@@ -5,17 +5,17 @@ Run from the project root so `src` is importable:
     .venv\Scripts\python.exe -m src.main --demo --hold        # interactive demo
     .venv\Scripts\python.exe -m src.main --demo --seconds 3   # quick self-check
 
-Live now (need OPENROUTER_API_KEY in .env):
+Needs OPENROUTER_API_KEY in .env:
+  - Listens to system audio, transcribes it, and answers spoken questions
+    (automatically when auto-answer is on, or with Ctrl+Alt+A).
   - Chat box: type a question, Enter -> streamed answer (remembers context).
   - Ctrl+Alt+S: analyze the screen; follow-up questions keep that image in context.
-  - Ctrl+Alt+A: jump to the chat box.
-Audio -> transcription (answer spoken questions automatically) lands in M4.
+  - Personal notes in context/*.md are added to every answer's instructions.
 """
 
 from __future__ import annotations
 
 import argparse
-import os
 import re
 import sys
 import threading
@@ -26,10 +26,13 @@ from dotenv import load_dotenv
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
+from src.ai.client import make_client, model_id
+from src.ai.context import build_system_prompt, load_context
 from src.ai.conversation import Conversation
 from src.ai.screen import capture_monitor_png
 from src.ai.worker import StreamWorker
 from src.config import load_config
+from src.core.errors import friendly_error
 from src.core.instance import acquire_single_instance
 from src.core.pipeline import Pipeline
 from src.overlay.hotkeys import HotkeyManager
@@ -264,7 +267,26 @@ def main() -> int:
         win.set_status("stt", "ready")
         win.set_status("claude", "ready")
 
-    # --- OpenAI wiring (lazy: only built when a network action first fires) ---
+    def report_error(raw: str) -> None:
+        """Explain a failure in the panel (the shortcut has no console)."""
+        print(f"[error] {raw}")
+        win.show_notice(friendly_error(raw), "error", detail=raw)
+
+    # --- personal notes (context/*.md) -> system prompt ---------------------
+    notes = load_context(int(cfg.get("ai.max_context_tokens", 2500)))
+    if notes.files:
+        n = len(notes.files)
+        win.set_context_summary(f"notes: {n} file{'s' if n != 1 else ''}")
+        print(f"[context] using {', '.join(notes.files)} (~{notes.est_tokens} tokens)")
+    if notes.truncated:
+        msg = (
+            "Your context notes are longer than ai.max_context_tokens, so the end "
+            "was cut off. Keep the most useful facts near the top."
+        )
+        print(f"[context] {msg}")
+        win.show_notice(msg, "warn")
+
+    # --- OpenRouter wiring (lazy: only built when a network action first fires)
     _client: dict = {"c": None}
     _conv: dict = {"c": None}
     _workers: set[StreamWorker] = set()
@@ -273,30 +295,26 @@ def main() -> int:
     def get_client():
         """OpenRouter client for chat, screen analysis and transcription."""
         if _client["c"] is None:
-            from openai import OpenAI
-
-            # max_retries: SDK retries transient errors (429 / 5xx / network)
-            # with exponential backoff, so a blip doesn't kill the session.
-            _client["c"] = OpenAI(
-                base_url="https://openrouter.ai/api/v1",
-                api_key=os.environ["OPENROUTER_API_KEY"],
-                max_retries=1,
-                timeout=25.0,
-            )
+            _client["c"] = make_client()
         return _client["c"]
 
     def get_conversation() -> Conversation:
         if _conv["c"] is None:
-            model = str(cfg.get("ai.model", "openai/gpt-5.2"))
-            # OpenRouter ids are vendor-prefixed ("openai/gpt-5.2").
-            if "/" not in model:
-                model = f"openai/{model}"
             _conv["c"] = Conversation(
                 get_client(),
-                model=model,
+                model=model_id(str(cfg.get("ai.model", "openai/gpt-5.2"))),
                 max_tokens=int(cfg.get("ai.max_answer_tokens", 900)),
+                system=build_system_prompt(notes),
             )
         return _conv["c"]
+
+    def conversation_or_report() -> Conversation | None:
+        try:
+            return get_conversation()
+        except Exception as e:  # noqa: BLE001 - usually a missing key
+            report_error(f"{type(e).__name__}: {e}")
+            win.set_status("claude", "error")
+            return None
 
     _requests: deque = deque()
 
@@ -329,9 +347,10 @@ def main() -> int:
                 stream_into_answer(_requests.popleft())
 
         def _fail(msg):
-            win.append_answer(f"\n[error: {msg}]")
+            win.append_answer(f"\n[error: {friendly_error(msg)}]")
             win.commit_answer()
             win.set_status("claude", "error")
+            report_error(msg)
             _state["busy"] = False
             _workers.discard(worker)
             if _requests:
@@ -395,12 +414,8 @@ def main() -> int:
         prompt = _FOLLOWUP_PROMPTS.get(key)
         if not prompt:
             return
-        try:
-            conv = get_conversation()
-        except Exception as e:  # noqa: BLE001
-            win.clear_answer()
-            win.append_answer(f"[needs OPENROUTER_API_KEY: {e}]")
-            win.set_status("claude", "error")
+        conv = conversation_or_report()
+        if conv is None:
             return
         stream_into_answer(lambda: conv.ask_stream(prompt))
 
@@ -410,24 +425,16 @@ def main() -> int:
         if not question:
             win.focus_input()  # nothing new heard — let them type
             return
-        try:
-            conv = get_conversation()
-        except Exception as e:  # noqa: BLE001
-            win.clear_answer()
-            win.append_answer(f"[needs OPENROUTER_API_KEY: {e}]")
-            win.set_status("claude", "error")
+        conv = conversation_or_report()
+        if conv is None:
             return
         _pending.clear()  # consumed — ready for the next question immediately
         win.clear_question()
         stream_into_answer(lambda: conv.ask_stream(question))
 
     def on_question(text: str) -> None:
-        try:
-            conv = get_conversation()
-        except Exception as e:  # noqa: BLE001 - usually a missing key
-            win.clear_answer()
-            win.append_answer(f"[needs OPENROUTER_API_KEY: {e}]")
-            win.set_status("claude", "error")
+        conv = conversation_or_report()
+        if conv is None:
             return
         win.set_transcript(f"You asked: {text}")
         stream_into_answer(lambda: conv.ask_stream(text))
@@ -456,18 +463,14 @@ def main() -> int:
     def analyze_screen_action() -> None:
         if not cfg.get("screen.enabled", True):
             return
-        try:
-            conv = get_conversation()
-        except Exception as e:  # noqa: BLE001
-            win.clear_answer()
-            win.append_answer(f"[screen analysis needs OPENROUTER_API_KEY: {e}]")
-            win.set_status("claude", "error")
+        conv = conversation_or_report()
+        if conv is None:
             return
         try:
             png = _grab_screen_png()
         except Exception as e:  # noqa: BLE001
             win.set_status("claude", "error")
-            win.append_answer(f"\n[screenshot failed: {e}]")
+            report_error(f"Screenshot failed: {type(e).__name__}: {e}")
             return
         win.set_transcript("[screen captured — analyzing…]")
         question = str(cfg.get("screen.question", "What's on my screen?"))
@@ -482,6 +485,22 @@ def main() -> int:
     win.followup.connect(on_followup)
     win.set_auto(_auto["on"])
 
+    def on_pipeline_message(msg: str) -> None:
+        """Audio/transcription events: recoveries are news, the rest are errors."""
+        low = msg.lower()
+        if "recovered" in low or "switching" in low:
+            print(f"[pipeline] {msg}")
+            win.show_notice(msg[:1].upper() + msg[1:], "info")
+        elif low.startswith("transcribe failed"):
+            print(f"[pipeline] {msg}")
+            win.show_notice(
+                "A bit of speech couldn't be transcribed: " + friendly_error(msg),
+                "warn",
+                detail=msg,
+            )
+        else:
+            report_error(msg)
+
     # --- live audio pipeline (capture -> VAD -> transcription) ----------------
     # Skipped in --demo so the placeholder text isn't overwritten by real audio.
     pipeline: Pipeline | None = None
@@ -490,7 +509,7 @@ def main() -> int:
             pipeline = Pipeline(cfg, get_client())  # light: no model load yet
             pipeline.status.connect(win.set_status)
             pipeline.transcript.connect(on_transcript)
-            pipeline.error.connect(lambda m: print(f"[pipeline] {m}"))
+            pipeline.error.connect(on_pipeline_message)
             app.aboutToQuit.connect(pipeline.stop)
             # Load the VAD (imports torch, ~1-2s) and start capture on a
             # BACKGROUND thread so the overlay is visible and interactive
@@ -500,7 +519,7 @@ def main() -> int:
             ).start()
         except Exception as e:  # noqa: BLE001 - e.g. missing key / no loopback
             win.set_status("stt", "error")
-            print(f"[pipeline] not started: {type(e).__name__}: {e}")
+            report_error(f"Listening not started: {type(e).__name__}: {e}")
 
     # --- global hotkeys ------------------------------------------------------
     hk = HotkeyManager()

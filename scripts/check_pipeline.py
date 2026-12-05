@@ -1,6 +1,6 @@
 r"""M4 - VAD + transcription check (deterministic, offline).
 
-Feeds the speech fixture through the real StreamingVAD and Transcriber (OpenAI),
+Feeds the speech fixture through the real StreamingVAD and Transcriber (OpenRouter),
 confirming the utterance is detected and transcribed. No live capture needed.
 
 Run:
@@ -56,10 +56,10 @@ def main() -> int:
     if not utts:
         return 1
 
-    from openai import OpenAI
+    from src.ai.client import make_client
 
     tr = Transcriber(
-        OpenAI(),
+        make_client(),
         model=str(cfg.get("stt.model")),
         language=str(cfg.get("stt.language", "en")),
     )

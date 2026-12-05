@@ -70,6 +70,7 @@ DEFAULT_BINDINGS: dict[str, Binding] = {
     "history_next": Binding(("ctrl", "alt"), "]"),
     "toggle_visible": Binding(("ctrl", "alt"), "h"),
     "toggle_clickthrough": Binding(("ctrl", "alt"), "t"),
+    "open_settings": Binding(("ctrl", "alt"), ","),
     "quit": Binding(("ctrl", "alt"), "q"),
     "move_left": Binding(("ctrl", "alt"), "left"),
     "move_up": Binding(("ctrl", "alt"), "up"),

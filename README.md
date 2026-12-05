@@ -12,7 +12,8 @@ so it doesn't leak into a shared screen.
 > start there unless you explicitly acknowledge it.
 
 > **Privacy:** with the default config, meeting audio and (on demand) a
-> screenshot of your monitor are sent to OpenAI. Nothing is written to disk
+> screenshot of your monitor are sent to OpenRouter (and on to the model's
+> vendor, e.g. OpenAI or Google). Nothing is written to disk
 > unless you enable debug logging. See [Privacy & data flow](#privacy--data-flow).
 
 ---
@@ -82,7 +83,7 @@ the diagnostics below.
 | | |
 |---|---|
 | Python | 3.12, 64-bit |
-| API key | An **OpenAI** key (used for both transcription and answers) |
+| API key | An **OpenRouter** key (used for transcription, answers and screen analysis) |
 | Windows | 10 2004+ / 11. Audio works out of the box (WASAPI loopback) |
 | macOS | 12+. **Requires a virtual audio driver** — see setup. Needs Accessibility + Screen Recording permissions |
 | Linux | PulseAudio or PipeWire (for `.monitor` sources). X11 for global hotkeys |
@@ -113,10 +114,10 @@ cp .env.example .env
 Then put your key in `.env`:
 
 ```
-OPENAI_API_KEY=sk-...
+OPENROUTER_API_KEY=sk-or-...
 ```
 
-Get one at <https://platform.openai.com/api-keys>. `.env` is gitignored.
+Get one at <https://openrouter.ai/keys>. `.env` is gitignored.
 
 ### 2. macOS only — system audio
 
@@ -210,6 +211,8 @@ Global — they fire even while the meeting app is focused, so you never alt-tab
 
 The panel also has a chat box (type + Enter) and follow-up buttons
 (Shorter / Deeper / Example / Code / Natural) that refine the current answer.
+**Esc** in the panel clears a half-typed question, or hides the panel if the box
+is empty. It never quits.
 
 ---
 
@@ -220,14 +223,15 @@ defaults in `src/config.py`.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `ai.model` | `gpt-5.2` | Answer model (needs vision for screen analysis) |
+| `ai.model` | `openai/gpt-5.2` | Answer model, as an OpenRouter id (needs vision for screen analysis) |
+| `ai.max_context_tokens` | `2500` | Cap on your `context/` notes (~4 characters per token) |
 | `ai.auto_answer` | `true` | Auto-answer when the speaker stops |
 | `ai.auto_answer_delay_ms` | `900` | Silence to wait for before auto-answering |
-| `stt.model` | `gpt-4o-mini-transcribe` | Transcription model (`gpt-4o-transcribe` is higher quality) |
+| `stt.model` | `google/gemini-3.5-flash-lite` | Transcription model, as an OpenRouter id (`google/gemini-3.5-flash` is higher quality) |
 | `audio.input_device` | `""` | Pin capture to a device by name substring; empty = auto |
 | `overlay.anchor` | `top-right` | Corner the overlay anchors to |
 | `overlay.opacity` | `0.92` | Window opacity (0–1) |
-| `screen.enabled` | `true` | Allow screen analysis (sends a screenshot to OpenAI) |
+| `screen.enabled` | `true` | Allow screen analysis (sends a screenshot to OpenRouter) |
 | `privacy.debug_content_logging` | `false` | Opt-in, redacted debug logging |
 
 ---
@@ -239,7 +243,7 @@ If the local speech fixture is missing, generate it on Windows with
 Use `.venv\Scripts\python.exe scripts/check_realtime.py --loopback` to play
 that test question, capture system audio, and measure transcription and answer
 latency. Close other audio sources during this test; captured audio is uploaded
-to OpenAI. Reported end-of-speech latency is an estimate that includes the
+to OpenRouter. Reported end-of-speech latency is an estimate that includes the
 configured silence timers, rather than a measurement of the UI timer itself.
 
 Run these before a real meeting — they're cross-platform and each explains how to
@@ -250,7 +254,7 @@ python scripts/check_env.py           # torch/VAD, loopback device, API key, shi
 python scripts/check_audio.py --list  # enumerate capturable devices
 python scripts/check_audio.py         # live level meter (play audio while it runs)
 python scripts/check_affinity.py      # capture-shield probe (--hold for a share test)
-python scripts/check_api.py           # OpenAI auth: chat + transcription
+python scripts/check_api.py           # OpenRouter auth: chat + transcription
 ```
 
 ---
@@ -258,12 +262,12 @@ python scripts/check_api.py           # OpenAI auth: chat + transcription
 ## How it works
 
 ```
-system audio ──► 16 kHz mono ──► Silero VAD ──► OpenAI transcription
+system audio ──► 16 kHz mono ──► Silero VAD ──► OpenRouter transcription
  (audio/loopback_*)  (preprocess)   (audio/vad)     (stt/transcriber)
                                                             │
                                                      transcript text
                                                             ▼
-       overlay panel ◄── streamed answer ◄── OpenAI chat ◄── Conversation
+       overlay panel ◄── streamed answer ◄── OpenRouter chat ◄── Conversation
      (overlay/window.py)                    (ai/conversation.py, keeps context)
 ```
 
@@ -283,7 +287,7 @@ actually promise, and drives both the startup gate and the in-panel banner.
 
 ## Privacy & data flow
 
-- **Audio** heard in the meeting is uploaded to OpenAI for transcription (only
+- **Audio** heard in the meeting is uploaded to OpenRouter for transcription (only
   detected speech, never silence).
 - **Screenshots** are sent only when you press the screen-analysis hotkey.
 - **Nothing is written to disk** by default. `logs/`, `.env`, and your personal
@@ -293,7 +297,7 @@ actually promise, and drives both the startup gate and the in-panel banner.
   useless and a privacy surprise.
 
 Personal context for the assistant goes in `context/*.md` (gitignored) — see
-`context/README.md`.
+`context/README.md`. Those notes are sent to the model with every request.
 
 ---
 
@@ -301,8 +305,10 @@ Personal context for the assistant goes in `context/*.md` (gitignored) — see
 
 - **"REFUSING TO START"** — expected on macOS/Linux. See
   [Platform support](#platform-support); re-run with `--i-know-its-visible`.
-- **`[needs OPENAI_API_KEY: ...]` on the overlay** — `.env` missing or invalid.
-  Run `scripts/check_api.py`.
+- **A red message above the status row** — the panel explains what failed (bad
+  or missing key, no credits, no internet, no audio device). Hover it for the
+  raw error. For key problems, check `OPENROUTER_API_KEY` in `.env` and run
+  `scripts/check_api.py`.
 - **No transcript appears** — nothing is being captured. Run
   `scripts/check_audio.py` with audio playing. On macOS this almost always means
   BlackHole isn't installed or isn't in your Multi-Output Device.

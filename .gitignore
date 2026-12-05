@@ -1,5 +1,7 @@
 # Secrets & private content
 .env
+# In-app Settings window output (machine-specific)
+settings.local.yaml
 logs/
 
 # Your personal meeting context stays local (keep the folder, ignore contents)

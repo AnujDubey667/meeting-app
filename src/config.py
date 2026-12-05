@@ -3,6 +3,10 @@
 config.yaml is optional and partial: anything it omits falls back to DEFAULTS
 here, so the app always has a complete, valid config. Access is via a plain
 nested dict wrapped in `Config`, with dotted-path lookup for convenience.
+
+Layers, later wins: DEFAULTS <- config.yaml <- settings.local.yaml. The last one
+is written by the in-app Settings window (gitignored), so saving settings never
+rewrites the hand-commented config.yaml.
 """
 
 from __future__ import annotations
@@ -14,6 +18,7 @@ from typing import Any
 import yaml
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+USER_SETTINGS_PATH = PROJECT_ROOT / "settings.local.yaml"
 
 DEFAULTS: dict[str, Any] = {
     "overlay": {
@@ -25,9 +30,10 @@ DEFAULTS: dict[str, Any] = {
         "opacity": 0.92,
         "font_point_size": 12,
         "click_through": False,
+        "show_usage": True,  # response time + cost in the status row
     },
     "stt": {
-        "provider": "openai",
+        "provider": "openrouter",
         "model": "google/gemini-3.5-flash-lite",
         "language": "en",
     },
@@ -49,12 +55,16 @@ DEFAULTS: dict[str, Any] = {
         "input_device": "",
     },
     "ai": {
-        "provider": "openai",
-        "model": "gpt-5.2",  # best available; supports vision + code
+        "provider": "openrouter",
+        "model": "openai/gpt-5.2",  # OpenRouter id; supports vision + code
         "max_answer_tokens": 1500,  # full answers (+ gpt-5 reasoning headroom)
-        "max_context_tokens": 2500,
+        "max_context_tokens": 2500,  # cap on context/*.md notes (~4 chars/token)
         "auto_answer": True,  # answer automatically when they stop talking
         "auto_answer_delay_ms": 900,  # silence to wait for before auto-answering
+        # How to spot a question: "model" asks the transcription model to tag
+        # each utterance (catches "Tell me about..." style requests); "keywords"
+        # uses the local word-pattern rules only (no extra tokens).
+        "question_detection": "model",
     },
     "screen": {
         "enabled": True,
@@ -91,6 +101,14 @@ class Config:
             node = node[part]
         return node
 
+    def set(self, dotted: str, value: Any) -> None:
+        """Set a value by dotted path in memory (see save_user_settings)."""
+        node = self._data
+        *parents, leaf = dotted.split(".")
+        for part in parents:
+            node = node.setdefault(part, {})
+        node[leaf] = value
+
     def section(self, name: str) -> dict[str, Any]:
         return dict(self._data.get(name, {}))
 
@@ -98,15 +116,44 @@ class Config:
         return copy.deepcopy(self._data)
 
 
-def load_config(path: Path | None = None) -> Config:
-    """Load config.yaml (if present) merged over DEFAULTS."""
+def _read_yaml(path: Path) -> dict:
+    if not path.exists():
+        return {}
+    with open(path, encoding="utf-8") as f:
+        loaded = yaml.safe_load(f) or {}
+    if not isinstance(loaded, dict):
+        raise ValueError(f"{path} must contain a YAML mapping at top level")
+    return loaded
+
+
+def load_config(
+    path: Path | None = None, user_path: Path | None = USER_SETTINGS_PATH
+) -> Config:
+    """Load DEFAULTS <- config.yaml <- settings.local.yaml (each optional)."""
     if path is None:
         path = PROJECT_ROOT / "config.yaml"
-    data = DEFAULTS
-    if path.exists():
-        with open(path, encoding="utf-8") as f:
-            loaded = yaml.safe_load(f) or {}
-        if not isinstance(loaded, dict):
-            raise ValueError(f"{path} must contain a YAML mapping at top level")
-        data = _deep_merge(DEFAULTS, loaded)
+    data = _deep_merge(DEFAULTS, _read_yaml(path))
+    if user_path is not None:
+        data = _deep_merge(data, _read_yaml(user_path))
     return Config(data)
+
+
+def save_user_settings(
+    changes: dict[str, Any], user_path: Path = USER_SETTINGS_PATH
+) -> None:
+    """Merge dotted-path `changes` into settings.local.yaml and write it."""
+    data = _read_yaml(user_path)
+    for dotted, value in changes.items():
+        node = data
+        *parents, leaf = dotted.split(".")
+        for part in parents:
+            node = node.setdefault(part, {})
+        node[leaf] = value
+    header = (
+        "# Written by the Settings window (Ctrl+Alt+,). Overrides config.yaml.\n"
+        "# Delete this file to go back to config.yaml values.\n"
+    )
+    user_path.write_text(
+        header + yaml.safe_dump(data, sort_keys=True, allow_unicode=True),
+        encoding="utf-8",
+    )

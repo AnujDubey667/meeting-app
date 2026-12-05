@@ -1,8 +1,8 @@
 r"""Screen-analysis check.
 
-Captures the target monitor, sends it to GPT-4o vision, and prints a short
-description. Proves the screenshot -> vision path end-to-end with your key.
-(This DOES send a screenshot of your screen to OpenAI.)
+Captures the target monitor, sends it to the configured ai.model (via
+OpenRouter), and prints a short description. Proves the screenshot -> vision
+path end-to-end with your key. (This DOES send a screenshot of your screen.)
 
 Run:
     .venv\Scripts\python.exe scripts\check_screen.py
@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # import src.*
 
 from dotenv import load_dotenv
 
+from src.ai.client import make_client, model_id
 from src.ai.screen import analyze_screen, capture_monitor_png
 from src.config import load_config
 
@@ -24,7 +25,7 @@ from src.config import load_config
 def main() -> int:
     load_dotenv()
     cfg = load_config()
-    model = str(cfg.get("ai.model", "gpt-4o"))
+    model = model_id(str(cfg.get("ai.model")))
     monitor = int(
         cfg.get("screen.target_monitor", cfg.get("overlay.target_monitor", 0))
     )
@@ -41,9 +42,7 @@ def main() -> int:
         return 1
 
     try:
-        from openai import OpenAI
-
-        client = OpenAI()
+        client = make_client()
         text = analyze_screen(
             client,
             model,

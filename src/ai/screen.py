@@ -1,4 +1,4 @@
-"""Screen analysis via GPT-4o vision.
+"""Screen analysis via the configured vision model (through OpenRouter).
 
 Grabs a screenshot of the target monitor and asks the answer model what's on it,
 so suggestions can account for a shared slide, a coding prompt, a document, etc.

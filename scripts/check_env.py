@@ -7,7 +7,7 @@ every check passes.
 Checks:
   1. torch imports; Silero VAD loads and runs on CPU against the fixture.
   2. A loopback-capable input device exists (the meeting's audio).
-  3. OPENAI_API_KEY is present in the environment / .env.
+  3. OPENROUTER_API_KEY is present in the environment / .env.
 Plus an informational report on whether this platform can hide the overlay from
 screen capture — that one is NOT a pass/fail, since UNAVAILABLE is the correct
 and expected answer off Windows.
@@ -104,13 +104,13 @@ def check_loopback_devices() -> CheckResult:
 
 
 def check_api_key() -> CheckResult:
-    r = CheckResult("OPENAI_API_KEY present")
+    r = CheckResult("OPENROUTER_API_KEY present")
     # dotenv is optional for this check.
     with contextlib.suppress(Exception):
         from dotenv import load_dotenv
 
         load_dotenv()
-    key = os.environ.get("OPENAI_API_KEY", "").strip()
+    key = os.environ.get("OPENROUTER_API_KEY", "").strip()
     if not key:
         return r.failed("not set. Copy .env.example to .env and paste your key.")
     # Never print the key; just enough to confirm it's a plausible value.

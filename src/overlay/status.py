@@ -44,6 +44,15 @@ class MeetingStatus(QWidget):
         layout.addWidget(self._state)
         layout.addStretch(1)
 
+        # Last answer's response time and cost, plus the session total.
+        self._usage = QLabel()
+        self._usage.setStyleSheet(f"color:{_IDLE}; font-size:11px;")
+        self._usage.setToolTip(
+            "Last answer: time to first words · its cost  ·  session total "
+            "(answers + transcription)"
+        )
+        layout.addWidget(self._usage)
+
         self._shield = QLabel()
         self._shield.setAlignment(
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
@@ -70,6 +79,10 @@ class MeetingStatus(QWidget):
             self._shield.setStyleSheet(
                 f"color:{_ERR}; font-size:11px; font-weight:600;"
             )
+
+    def set_usage(self, text: str) -> None:
+        self._usage.setText(text)
+        self._usage.setVisible(bool(text))
 
     def set_backlog(self, behind: bool) -> None:
         self._backlog = behind

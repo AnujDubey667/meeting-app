@@ -54,7 +54,7 @@ pre-commit install
   screen shares there)**; see README.md for per-platform setup. It needs
   Python 3.12. CI runs static checks only, so please test real behavior on
   your platform and say which one in the PR template.
-- **Never commit secrets.** Your OpenAI key belongs in `.env`, which is
+- **Never commit secrets.** Your OpenRouter key belongs in `.env`, which is
   gitignored. CI scans every push for leaked secrets.
 - `temp/` and `context/` contents are gitignored — use `temp/` for scratch
   files and keep personal meeting context out of commits.

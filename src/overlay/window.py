@@ -12,14 +12,16 @@ saying so — a silently-visible overlay is the worst possible failure here.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QTimer, Signal
+import html
+
+from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QGuiApplication, QTextCursor
 from PySide6.QtWidgets import (
-    QApplication,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
+    QTextBrowser,
     QTextEdit,
     QVBoxLayout,
     QWidget,
@@ -29,6 +31,14 @@ from src.config import Config
 from src.overlay.clickthrough import set_click_through
 from src.overlay.shield import ShieldResult, apply_capture_shield
 from src.overlay.status import MeetingStatus
+
+# Notice level -> (text color, background, border).
+_NOTICE_STYLES = {
+    "error": ("#ff9492", "rgba(248,81,73,45)", "rgba(248,81,73,150)"),
+    "warn": ("#e3b341", "rgba(210,153,34,40)", "rgba(210,153,34,140)"),
+    "info": ("#79c0ff", "rgba(88,166,255,35)", "rgba(88,166,255,120)"),
+}
+_NOTICE_MS = 12_000
 
 # Follow-up quick actions: button label -> action key emitted via `followup`.
 FOLLOWUPS = [
@@ -45,6 +55,8 @@ class OverlayWindow(QWidget):
     submitted = Signal(str)
     # Emitted when a follow-up quick action is clicked (key from FOLLOWUPS).
     followup = Signal(str)
+    # Emitted with a transcript line's text when the user clicks it to answer.
+    answer_line = Signal(str)
 
     def __init__(self, cfg: Config, parent: QWidget | None = None):
         super().__init__(parent)
@@ -67,6 +79,15 @@ class OverlayWindow(QWidget):
         self._question_pending = False
         self._error = False
         self._auto_on = False  # set by main from config
+        self._lines: list[str] = []  # transcript lines currently shown
+        self._show_usage = bool(cfg.get("overlay.show_usage", True))
+        self._context_summary = ""  # e.g. "notes: 2 files"; set by main
+        # In-panel message line (errors, warnings). It hides itself after
+        # _NOTICE_MS, except an error that is still current stays put.
+        self._notice_level: str | None = None
+        self._notice_timer = QTimer(self)
+        self._notice_timer.setSingleShot(True)
+        self._notice_timer.timeout.connect(self._notice_expired)
 
         self.setWindowTitle("meeting-assistant")
         self.setWindowFlags(
@@ -75,15 +96,12 @@ class OverlayWindow(QWidget):
             | Qt.WindowType.Tool  # keep off the taskbar
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setWindowOpacity(float(cfg.get("overlay.opacity", 0.92)))
 
         self._build_ui()
-        self._resize_and_place()
+        self.apply_appearance()
 
     # --- UI ------------------------------------------------------------------
     def _build_ui(self) -> None:
-        font_pt = int(self._cfg.get("overlay.font_point_size", 12))
-
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
 
@@ -118,12 +136,14 @@ class OverlayWindow(QWidget):
         self._exposed_banner.setVisible(False)
         layout.addWidget(self._exposed_banner)
 
-        self._transcript = QTextEdit()
-        self._transcript.setReadOnly(True)
-        self._transcript.setPlaceholderText("Transcript will appear here…")
-        self._transcript.setStyleSheet(
-            "QTextEdit { background: transparent; color:#c9d1d9; border:none; "
-            f"font-size:{font_pt - 1}pt; }}"
+        # A browser (not a plain text box) so each heard line is a link: click
+        # one to answer exactly that line, e.g. a question auto-answer missed.
+        self._transcript = QTextBrowser()
+        self._transcript.setOpenLinks(False)
+        self._transcript.setOpenExternalLinks(False)
+        self._transcript.anchorClicked.connect(self._on_line_clicked)
+        self._transcript.setPlaceholderText(
+            "Transcript will appear here. Click any line to answer it."
         )
         self._transcript.setMaximumHeight(140)
         layout.addWidget(self._transcript)
@@ -144,10 +164,6 @@ class OverlayWindow(QWidget):
         self._answer.setReadOnly(True)
         self._answer.setPlaceholderText(
             "Press the answer-now hotkey during a question…"
-        )
-        self._answer.setStyleSheet(
-            "QTextEdit { background: transparent; color:#e6edf3; border:none; "
-            f"font-size:{font_pt}pt; }}"
         )
         layout.addWidget(self._answer, stretch=1)
 
@@ -173,12 +189,14 @@ class OverlayWindow(QWidget):
         self._input = QLineEdit()
         self._input.setPlaceholderText("Ask a question…  (Enter to send)")
         self._input.returnPressed.connect(self._on_submit)
-        self._input.setStyleSheet(
-            "QLineEdit { background: rgba(255,255,255,18); color:#e6edf3; "
-            "border: 1px solid rgba(88,166,255,120); border-radius: 8px; "
-            f"padding: 6px 10px; font-size:{font_pt}pt; }}"
-        )
         layout.addWidget(self._input)
+
+        # Why something went wrong, in words, since the desktop shortcut runs
+        # without a console where the raw error would otherwise go.
+        self._notice = QLabel("")
+        self._notice.setWordWrap(True)
+        self._notice.setVisible(False)
+        layout.addWidget(self._notice)
 
         self._status = MeetingStatus()
         layout.addWidget(self._status)
@@ -188,6 +206,28 @@ class OverlayWindow(QWidget):
         if text:
             self._input.clear()
             self.submitted.emit(text)
+
+    def apply_appearance(self) -> None:
+        """(Re)apply opacity, font size and placement from config. Live-safe."""
+        font_pt = int(self._cfg.get("overlay.font_point_size", 12))
+        self.setWindowOpacity(float(self._cfg.get("overlay.opacity", 0.92)))
+        self._transcript.setStyleSheet(
+            "QTextBrowser { background: transparent; color:#c9d1d9; border:none; "
+            f"font-size:{font_pt - 1}pt; }}"
+        )
+        self._answer.setStyleSheet(
+            "QTextEdit { background: transparent; color:#e6edf3; border:none; "
+            f"font-size:{font_pt}pt; }}"
+        )
+        self._input.setStyleSheet(
+            "QLineEdit { background: rgba(255,255,255,18); color:#e6edf3; "
+            "border: 1px solid rgba(88,166,255,120); border-radius: 8px; "
+            f"padding: 6px 10px; font-size:{font_pt}pt; }}"
+        )
+        self._show_usage = bool(self._cfg.get("overlay.show_usage", True))
+        if not self._show_usage:
+            self._status.set_usage("")
+        self._resize_and_place()
 
     def _resize_and_place(self) -> None:
         w = int(self._cfg.get("overlay.width", 460))
@@ -238,8 +278,38 @@ class OverlayWindow(QWidget):
 
     # --- Public API (driven by workers in later milestones) ------------------
     def set_transcript(self, text: str) -> None:
+        """Plain, non-clickable text (typed questions, history, screen notes)."""
+        self._lines = []
         self._transcript.setPlainText(text)
         self._transcript.moveCursor(self._transcript.textCursor().MoveOperation.End)
+
+    def set_transcript_lines(self, lines: list[tuple[str, bool]]) -> None:
+        """Heard utterances as clickable lines; questions are highlighted."""
+        self._lines = [text for text, _ in lines]
+        rows = []
+        for i, (text, is_q) in enumerate(lines):
+            color = "#e3b341" if is_q else "#c9d1d9"
+            mark = "❓ " if is_q else ""
+            rows.append(
+                f'<a href="line:{i}" style="color:{color}; text-decoration:none;">'
+                f"{mark}{html.escape(text)}</a>"
+            )
+        self._transcript.setHtml("<br>".join(rows))
+        self._transcript.moveCursor(self._transcript.textCursor().MoveOperation.End)
+
+    def _on_line_clicked(self, url: QUrl) -> None:
+        ref = url.toString()
+        if not ref.startswith("line:"):
+            return
+        try:
+            text = self._lines[int(ref.split(":", 1)[1])]
+        except (ValueError, IndexError):
+            return
+        self.answer_line.emit(text)
+
+    def set_usage_text(self, text: str) -> None:
+        """Response time / cost summary for the status row (if enabled)."""
+        self._status.set_usage(text if self._show_usage else "")
 
     def clear_answer(self) -> None:
         self._answer.clear()
@@ -262,6 +332,7 @@ class OverlayWindow(QWidget):
         Kept as the entry point so the pipeline can stay generic; we translate
         capture/stt/claude/affinity/backlog into one resolved display state.
         """
+        was_error = self._error
         if field == "capture":
             if state == "active":
                 self._capture, self._error = True, False
@@ -289,6 +360,8 @@ class OverlayWindow(QWidget):
         elif field == "backlog":
             self._status.set_backlog(state == "warning")
         self._resolve_state()
+        if was_error and not self._error and self._notice_level == "error":
+            self.clear_notice()  # recovered: the error no longer applies
 
     def _resolve_state(self) -> None:
         if self._error:
@@ -305,11 +378,51 @@ class OverlayWindow(QWidget):
             key = "ready"
         self._status.set_state(key)
 
+    # --- In-panel notices -----------------------------------------------------
+    def show_notice(self, text: str, level: str = "error", detail: str = "") -> None:
+        """Show `text` above the status row. level: error | warn | info.
+
+        `detail` (e.g. the raw exception) goes in the tooltip for diagnosis.
+        """
+        color, bg, border = _NOTICE_STYLES.get(level, _NOTICE_STYLES["error"])
+        self._notice.setStyleSheet(
+            f"background:{bg}; color:{color}; border:1px solid {border}; "
+            "border-radius:7px; padding:4px 8px; font-size:11px;"
+        )
+        icon = {"error": "⚠", "warn": "⚠", "info": "ℹ"}.get(level, "⚠")
+        self._notice.setText(f"{icon}  {text}")
+        self._notice.setToolTip(detail if detail and detail != text else "")
+        self._notice.setVisible(True)
+        self._notice_level = level
+        self._notice_timer.start(_NOTICE_MS)
+
+    def clear_notice(self) -> None:
+        self._notice_timer.stop()
+        self._notice.setVisible(False)
+        self._notice.clear()
+        self._notice_level = None
+
+    @property
+    def notice_text(self) -> str:
+        return self._notice.text() if self._notice.isVisible() else ""
+
+    def _notice_expired(self) -> None:
+        if self._notice_level == "error" and self._error:
+            self._notice_timer.start(_NOTICE_MS)  # still broken: keep explaining
+        else:
+            self.clear_notice()
+
     # --- M2: hotkey-driven controls -----------------------------------------
+    def set_context_summary(self, text: str) -> None:
+        self._context_summary = text
+        self._refresh_hint()
+
     def _refresh_hint(self) -> None:
         parts = ["auto-answer ON" if self._auto_on else "auto-answer OFF"]
         if self._click_through:
             parts.append("click-through ON")
+        if self._context_summary:
+            parts.append(self._context_summary)
         self._hint.setText("Meeting assistant  ·  " + "  ·  ".join(parts))
 
     def set_auto(self, on: bool) -> None:
@@ -356,12 +469,13 @@ class OverlayWindow(QWidget):
         self._question_hint.setVisible(False)
         self.set_transcript("")
         self.clear_answer()
+        self.clear_notice()
         self._answer_label.setText("Suggested answer")
         self._resolve_state()
         self.hide()
 
     # --- Answer streaming lifecycle + history navigation --------------------
-    def notify_question(self, hint: str = "Press Ctrl+Alt+A to answer this") -> None:
+    def notify_question(self, hint: str = "Press Ctrl+Alt+A or click it to answer") -> None:
         """Show the subtle 'this looks like a question' prompt + state."""
         self._question_pending = True
         self._question_hint.setText("❓  " + hint)
@@ -450,6 +564,14 @@ class OverlayWindow(QWidget):
         self.append_answer(self._demo_chars.pop(0))
 
     def keyPressEvent(self, event):  # noqa: N802 (Qt override)
-        # Standalone convenience; the real app quits via the quit hotkey (M2).
+        # Esc must never end a session: quitting is Ctrl+Alt+Q only. Esc first
+        # clears a half-typed question, then on a second press hides the panel
+        # (Ctrl+Alt+H brings it back).
         if event.key() == Qt.Key.Key_Escape:
-            QApplication.quit()
+            if self._input.text():
+                self._input.clear()
+            else:
+                self.hide()
+            event.accept()
+            return
+        super().keyPressEvent(event)

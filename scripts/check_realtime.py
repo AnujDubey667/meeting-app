@@ -16,8 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import numpy as np
 import soundfile as sf
 from dotenv import load_dotenv
-from openai import OpenAI
 
+from src.ai.client import make_client, model_id
 from src.ai.conversation import Conversation
 from src.audio.capture import AudioCapture
 from src.audio.preprocess import bytes_to_mono16k
@@ -56,7 +56,7 @@ def main() -> int:
     if not utterances:
         print("FAIL: no speech detected")
         return 1
-    client = OpenAI(timeout=25.0, max_retries=1)
+    client = make_client()
     transcriber = Transcriber(client, str(cfg.get("stt.model")))
     started = time.perf_counter()
     transcript = " ".join(transcriber.transcribe(utt) for utt in utterances)
@@ -68,7 +68,9 @@ def main() -> int:
         print("FAIL: test question was not transcribed correctly")
         return 1
     conv = Conversation(
-        client, str(cfg.get("ai.model")), int(cfg.get("ai.max_answer_tokens"))
+        client,
+        model_id(str(cfg.get("ai.model"))),
+        int(cfg.get("ai.max_answer_tokens")),
     )
     first = None
     answer = []

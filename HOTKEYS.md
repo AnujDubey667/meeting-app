@@ -12,6 +12,7 @@ obvious on a shared screen).
 | Hotkey | Action |
 |---|---|
 | **Ctrl + Alt + A** | **Answer the last spoken question** (from what it heard). If nothing was heard, jumps to the chat box so you can type. |
+| **Ctrl + Alt + Space** | **Toggle auto-answer.** When on, it answers by itself once the speaker stops after a question. The panel header shows `auto-answer ON` / `OFF`. |
 | **Ctrl + Alt + S** | **Analyze the screen** — screenshots your monitor and answers about what's on it (shared slide, coding question, doc). |
 | **Ctrl + Alt + [** | Previous answer (scroll back through answer history). |
 | **Ctrl + Alt + ]** | Next answer (forward; past the newest returns you to live). |
@@ -24,10 +25,13 @@ obvious on a shared screen).
 ### Chat box
 - Click the box at the bottom of the panel, type a question, press **Enter** — the answer streams in.
 - To type, **click-through must be off** (it is by default; toggle with Ctrl + Alt + T).
+- **Esc** clears what you've typed. Pressed again with the box empty, it hides the
+  panel (Ctrl + Alt + H brings it back). Esc never quits the app.
 
 ### The typical interview flow
 1. The interviewer speaks → the transcript panel fills in automatically.
-2. Press **Ctrl + Alt + A** → a concise answer streams in.
+2. With auto-answer on, a concise answer streams in when they stop talking.
+   With it off, press **Ctrl + Alt + A**.
 3. Use **Ctrl + Alt + [ / ]** to look back at earlier answers.
 4. **Ctrl + Alt + S** for anything shown on screen (a coding prompt, slides).
 

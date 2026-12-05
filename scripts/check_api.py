@@ -1,8 +1,10 @@
-r"""M0c - OpenAI auth + model check.
+r"""M0c - OpenRouter auth + model check.
 
-Confirms your OPENAI_API_KEY works for BOTH things the app needs:
-  1. Chat answers  - a 1-token chat completion with the configured answer model.
-  2. Transcription - transcribes scripts/fixtures/test.wav with the STT model.
+Confirms your OPENROUTER_API_KEY works for the things the app needs:
+  1. Chat answers  - a tiny chat completion with the configured answer model.
+  2. Transcription - transcribes scripts/fixtures/test.wav with the STT model,
+                     through the same Transcriber the app uses. Skipped (not
+                     failed) if the fixture hasn't been generated yet.
 
 Never prints your key. Reads models from config.yaml.
 
@@ -19,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # import src.*
 
 from dotenv import load_dotenv
 
+from src.ai.client import API_KEY_ENV, make_client, model_id
 from src.config import load_config
 
 FIXTURE = Path(__file__).parent / "fixtures" / "test.wav"
@@ -38,11 +41,25 @@ def check_chat(client, model: str) -> tuple[bool, str]:
         return False, f"{type(e).__name__}: {e}"
 
 
-def check_transcription(client, model: str) -> tuple[bool, str]:
+def check_transcription(client, model: str, language: str) -> tuple[bool | None, str]:
+    """Return (True/False, detail), or (None, why) when skipped."""
+    if not FIXTURE.exists():
+        return None, (
+            "no speech fixture; generate it with "
+            "powershell -ExecutionPolicy Bypass -File scripts/generate_fixture.ps1"
+        )
     try:
-        with open(FIXTURE, "rb") as f:
-            tr = client.audio.transcriptions.create(model=model, file=f, language="en")
-        text = (tr.text or "").strip()
+        import soundfile as sf
+
+        from src.audio.preprocess import resample
+        from src.stt.transcriber import Transcriber
+
+        data, sr = sf.read(str(FIXTURE), dtype="float32")
+        if data.ndim > 1:
+            data = data.mean(axis=1)
+        if sr != 16000:
+            data = resample(data, sr, 16000)
+        text = Transcriber(client, model=model, language=language).transcribe(data)
         if not text:
             return False, f"model {model!r} returned empty transcript"
         return True, f"model {model!r} -> {text!r}"
@@ -51,33 +68,34 @@ def check_transcription(client, model: str) -> tuple[bool, str]:
 
 
 def main() -> int:
-    load_dotenv()  # pulls OPENAI_API_KEY from .env into the environment
+    load_dotenv()  # pulls OPENROUTER_API_KEY from .env into the environment
     cfg = load_config()
 
     try:
-        from openai import OpenAI
-
-        client = OpenAI(timeout=25.0, max_retries=1)
+        client = make_client()
     except Exception as e:  # noqa: BLE001
-        print(f"[FAIL] could not create OpenAI client: {type(e).__name__}: {e}")
-        print("       Is OPENAI_API_KEY set in .env?")
+        print(f"[FAIL] could not create OpenRouter client: {e}")
+        print(f"       Is {API_KEY_ENV} set in .env?")
         return 1
 
     print("=" * 64)
-    print("M0c - OpenAI auth + models")
+    print("M0c - OpenRouter auth + models")
     print("=" * 64)
 
     results = []
-    ok, detail = check_chat(client, str(cfg.get("ai.model", "gpt-4o")))
+    ok, detail = check_chat(client, model_id(str(cfg.get("ai.model"))))
     results.append(ok)
     print(f"[{'PASS' if ok else 'FAIL'}] chat answers")
     print(f"       {detail}")
 
-    ok, detail = check_transcription(
-        client, str(cfg.get("stt.model", "gpt-4o-mini-transcribe"))
+    tr_ok, detail = check_transcription(
+        client, str(cfg.get("stt.model")), str(cfg.get("stt.language", "en"))
     )
-    results.append(ok)
-    print(f"[{'PASS' if ok else 'FAIL'}] transcription")
+    if tr_ok is None:
+        print("[SKIP] transcription")
+    else:
+        results.append(tr_ok)
+        print(f"[{'PASS' if tr_ok else 'FAIL'}] transcription")
     print(f"       {detail}")
 
     print("=" * 64)

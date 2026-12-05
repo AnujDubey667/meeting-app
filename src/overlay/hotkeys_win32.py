@@ -43,6 +43,7 @@ _VK = {
     "down": 0x28,
     "[": 0xDB,
     "]": 0xDD,
+    ",": 0xBC,  # VK_OEM_COMMA
 }
 
 _user32 = ctypes.windll.user32
