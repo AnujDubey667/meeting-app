@@ -28,7 +28,8 @@ _RULES: list[tuple[str, str]] = [
     ),
     (
         r"\b404\b|NotFoundError|model.*not.*(found|exist)|is not a valid model",
-        "The model in config.yaml wasn't found on OpenRouter.",
+        "That model name wasn't found on OpenRouter. Check it in Settings "
+        "(Ctrl+Alt+,).",
     ),
     (
         r"no loopback|loopback.*not found|capture open failed",

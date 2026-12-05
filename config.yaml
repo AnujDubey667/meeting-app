@@ -43,6 +43,7 @@ ai:
   provider: openrouter
   model: openai/gpt-5.2               # OpenRouter model id; must support vision (screen) + code
   max_answer_tokens: 1500        # full answers, with gpt-5 reasoning-token headroom
+  reasoning_effort: none         # none = fastest (~1s to first words); low/medium/high think longer
   max_context_tokens: 2500      # cap on your context/*.md notes (~4 chars/token); warns if cut
   auto_answer: true              # auto-answer when the speaker stops (Ctrl+Alt+Space toggles)
   auto_answer_delay_ms: 700      # silence after they stop talking before it answers

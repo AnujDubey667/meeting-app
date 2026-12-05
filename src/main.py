@@ -314,6 +314,7 @@ def main() -> int:
                 max_tokens=int(cfg.get("ai.max_answer_tokens", 900)),
                 system=build_system_prompt(notes),
                 meter=meter,
+                reasoning_effort=str(cfg.get("ai.reasoning_effort", "none")),
             )
         return _conv["c"]
 
@@ -610,6 +611,7 @@ def main() -> int:
         if conv is not None:
             conv.model = model_id(str(cfg.get("ai.model")))
             conv.max_tokens = int(cfg.get("ai.max_answer_tokens", 1500))
+            conv.reasoning_effort = str(cfg.get("ai.reasoning_effort", "none"))
         pipe = _pipe["p"]
         if pipe is not None:
             pipe.transcriber.model = str(cfg.get("stt.model"))

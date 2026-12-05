@@ -66,6 +66,9 @@ DEFAULTS: dict[str, Any] = {
         "provider": "openrouter",
         "model": "openai/gpt-5.2",  # OpenRouter id; supports vision + code
         "max_answer_tokens": 1500,  # full answers (+ gpt-5 reasoning headroom)
+        # Model "thinking" before answering: none | low | medium | high | default.
+        # none = fastest and steady; quality was comparable in our interview tests.
+        "reasoning_effort": "none",
         "max_context_tokens": 2500,  # cap on context/*.md notes (~4 chars/token)
         "auto_answer": True,  # answer automatically when they stop talking
         "auto_answer_delay_ms": 700,  # silence after speech that ends a turn

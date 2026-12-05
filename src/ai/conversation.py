@@ -31,11 +31,16 @@ class Conversation:
         max_tokens: int = 900,
         system: str | None = None,
         meter: UsageMeter | None = None,
+        reasoning_effort: str = "none",
     ):
         self.client = client
         self.model = model
         self.max_tokens = max_tokens
         self.meter = meter
+        # "none" keeps time-to-first-words steady (~1s) as the interview goes
+        # on; with the model's default reasoning it grew to 3-4.5s in testing
+        # for about the same answer quality. "default" sends no setting.
+        self.reasoning_effort = reasoning_effort
         self._system = {"role": "system", "content": system or SYSTEM_PROMPT}
         self.messages: list[dict] = [self._system]
 
@@ -67,7 +72,7 @@ class Conversation:
             messages=self.messages,
             max_completion_tokens=self.max_tokens,  # gpt-5.x rejects max_tokens
             stream=True,
-            extra_body=usage_request_body(),
+            extra_body=self._extra_body(),
         )
         parts: list[str] = []
         try:
@@ -95,6 +100,12 @@ class Conversation:
         if not parts:
             raise RuntimeError("The model returned no answer. Please try again.")
         self.messages.append({"role": "assistant", "content": "".join(parts)})
+
+    def _extra_body(self) -> dict:
+        body = usage_request_body()
+        if self.reasoning_effort and self.reasoning_effort != "default":
+            body["reasoning"] = {"effort": self.reasoning_effort}
+        return body
 
     def reset(self) -> None:
         self.messages = [self._system]

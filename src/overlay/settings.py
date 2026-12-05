@@ -38,6 +38,12 @@ from src.config import Config
 from src.overlay.shield import apply_capture_shield
 
 ANCHORS = ["top-right", "top-left", "bottom-right", "bottom-left"]
+REASONING = [
+    ("none", "Off: fastest, about 1s (recommended live)"),
+    ("low", "Low: a little slower"),
+    ("medium", "Medium: slower, more thorough"),
+    ("default", "Model default: slowest in long interviews"),
+]
 DETECTION = [
     ("model", "AI model (more accurate, tiny extra cost)"),
     ("keywords", "Keyword rules (free, English only)"),
@@ -158,6 +164,10 @@ class SettingsDialog(QDialog):
         self._max_tokens.setRange(200, 8000)
         self._max_tokens.setSingleStep(100)
         form.addRow("Max answer tokens", self._max_tokens)
+        self._reasoning = QComboBox()
+        for key, label in REASONING:
+            self._reasoning.addItem(label, key)
+        form.addRow("Thinking", self._reasoning)
         self._auto = QCheckBox("Answer automatically when the speaker stops")
         form.addRow("Auto-answer", self._auto)
         self._delay = QSpinBox()
@@ -265,6 +275,7 @@ class SettingsDialog(QDialog):
         return {
             "ai.model": self._model.text().strip(),
             "ai.max_answer_tokens": self._max_tokens.value(),
+            "ai.reasoning_effort": self._reasoning.currentData(),
             "ai.auto_answer": self._auto.isChecked(),
             "ai.auto_answer_delay_ms": self._delay.value(),
             "ai.question_detection": self._detection.currentData(),
@@ -283,6 +294,8 @@ class SettingsDialog(QDialog):
         c = self._cfg
         self._model.setText(str(c.get("ai.model", "")))
         self._max_tokens.setValue(int(c.get("ai.max_answer_tokens", 1500)))
+        r = self._reasoning.findData(c.get("ai.reasoning_effort", "none"))
+        self._reasoning.setCurrentIndex(max(0, r))
         self._auto.setChecked(bool(c.get("ai.auto_answer", True)))
         self._delay.setValue(int(c.get("ai.auto_answer_delay_ms", 700)))
         idx = self._detection.findData(c.get("ai.question_detection", "model"))

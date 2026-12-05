@@ -254,6 +254,7 @@ defaults in `src/config.py`. Values saved from the Settings window go to
 |---|---|---|
 | `ai.model` | `openai/gpt-5.2` | Answer model, as an OpenRouter id (needs vision for screen analysis) |
 | `ai.max_context_tokens` | `2500` | Cap on your `context/` notes (~4 characters per token) |
+| `ai.reasoning_effort` | `none` | How much the model thinks first. `none` keeps answers starting in about 1s; `low`/`medium`/`high` are slower |
 | `ai.auto_answer` | `true` | Auto-answer when the speaker stops |
 | `ai.auto_answer_delay_ms` | `700` | Silence after the speaker stops before auto-answer starts |
 | `audio.chunk_pause_ms` | `300` | Pause that cuts speech into chunks transcribed while they keep talking (lower = faster) |

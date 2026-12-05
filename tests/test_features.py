@@ -2,6 +2,7 @@
 
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -211,3 +212,40 @@ class TranscriptLineTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HedgeTests(unittest.TestCase):
+    def test_slow_request_is_rescued_by_a_backup(self):
+        import threading
+
+        import numpy as np
+
+        calls = []
+        release = threading.Event()
+        reply = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="Hello."))],
+            usage=None,
+        )
+
+        def create(**_kw):
+            calls.append(1)
+            if len(calls) == 1:
+                release.wait(5)  # first request "stalls"
+            return reply
+
+        client = Mock()
+        client.chat.completions.create.side_effect = create
+        t = Transcriber(client, "m", hedge_after_s=0.05)
+        start = time.monotonic()
+        self.assertEqual(t.transcribe(np.zeros(1600, dtype=np.float32)), "Hello.")
+        self.assertLess(time.monotonic() - start, 1.0)
+        self.assertEqual(len(calls), 2)
+        release.set()
+
+    def test_fast_request_sends_no_backup(self):
+        import numpy as np
+
+        t, client, _ = QuestionTagTests._transcriber(self, "Hi.", tag=False)
+        t.hedge_after_s = 2.0
+        t.transcribe(np.zeros(1600, dtype=np.float32))
+        self.assertEqual(client.chat.completions.create.call_count, 1)
