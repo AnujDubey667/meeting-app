@@ -71,7 +71,10 @@ QPushButton { background: rgba(88,166,255,40); border: 1px solid rgba(88,166,255
               border-radius: 6px; padding: 5px 12px; }
 QPushButton:hover { background: rgba(88,166,255,80); }
 QPushButton#primary { background: #1f6feb; border-color: #388bfd; font-weight: 600; }
-QScrollArea { border: none; background: transparent; }
+QScrollArea, QScrollArea > QWidget > QWidget#body { border: none;
+    background: transparent; }
+QScrollArea > QWidget { background: transparent; }
+QCheckBox { spacing: 6px; }
 QLabel#muted { color: #8b949e; font-size: 11px; }
 """
 
@@ -106,7 +109,7 @@ class SettingsDialog(QDialog):
             | Qt.WindowType.WindowCloseButtonHint
         )
         self.setStyleSheet(_STYLE)
-        self.resize(500, 640)
+        self.resize(560, 680)
         self._build(hotkey_labels)
 
     # --- layout --------------------------------------------------------------
@@ -120,7 +123,9 @@ class SettingsDialog(QDialog):
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         body = QWidget()
+        body.setObjectName("body")
         col = QVBoxLayout(body)
         col.setContentsMargins(0, 0, 6, 0)
         scroll.setWidget(body)

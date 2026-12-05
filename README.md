@@ -205,6 +205,7 @@ Global — they fire even while the meeting app is focused, so you never alt-tab
 | **Ctrl + Alt + [ / ]** | Previous / next answer in history |
 | **Ctrl + Alt + H** | Hide / show the overlay |
 | **Ctrl + Alt + T** | Toggle click-through |
+| **Ctrl + Alt + ,** | Open Settings |
 | **Ctrl + Alt + ← ↑ → ↓** | Move the overlay |
 | **Ctrl + Shift + E** | Emergency erase — wipe everything and quit |
 | **Ctrl + Alt + Q** | Quit |
@@ -214,12 +215,40 @@ The panel also has a chat box (type + Enter) and follow-up buttons
 **Esc** in the panel clears a half-typed question, or hides the panel if the box
 is empty. It never quits.
 
+The transcript highlights lines that look like questions (❓). **Click any line**
+to answer exactly that line, which is handy when auto-answer missed one or
+picked up the wrong thing.
+
+The status row shows the last answer's **response time** (until its first words
+appear), its **cost**, and the **session total** including transcription. Costs
+are the exact amounts OpenRouter reports. Turn this off in Settings.
+
+---
+
+## Settings
+
+Press **Ctrl + Alt + ,** to open the Settings window. It opens by itself on first
+run if no API key is set. From there you can:
+
+- paste or replace your OpenRouter key and **test the connection**,
+- change the answer and transcription models, language and answer length,
+- turn auto-answer on or off and set how long to wait before answering,
+- choose how questions are spotted (AI model or keyword rules),
+- adjust opacity, text size, corner and monitor,
+- show or hide the response time and cost.
+
+Changes apply immediately. They're saved to `settings.local.yaml` (gitignored),
+which overrides `config.yaml`, so your hand-edited config and its comments are
+never rewritten. The key itself is saved to `.env`. Like the overlay, the
+Settings window is hidden from screen share on Windows.
+
 ---
 
 ## Configuration
 
 `config.yaml` is optional and partial — anything it omits falls back to the code
-defaults in `src/config.py`.
+defaults in `src/config.py`. Values saved from the Settings window go to
+`settings.local.yaml` and take priority.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -227,10 +256,12 @@ defaults in `src/config.py`.
 | `ai.max_context_tokens` | `2500` | Cap on your `context/` notes (~4 characters per token) |
 | `ai.auto_answer` | `true` | Auto-answer when the speaker stops |
 | `ai.auto_answer_delay_ms` | `900` | Silence to wait for before auto-answering |
+| `ai.question_detection` | `model` | `model`: the transcription model tags questions (more accurate, tiny extra cost); `keywords`: local word rules |
 | `stt.model` | `google/gemini-3.5-flash-lite` | Transcription model, as an OpenRouter id (`google/gemini-3.5-flash` is higher quality) |
 | `audio.input_device` | `""` | Pin capture to a device by name substring; empty = auto |
 | `overlay.anchor` | `top-right` | Corner the overlay anchors to |
 | `overlay.opacity` | `0.92` | Window opacity (0–1) |
+| `overlay.show_usage` | `true` | Show response time and cost in the status row |
 | `screen.enabled` | `true` | Allow screen analysis (sends a screenshot to OpenRouter) |
 | `privacy.debug_content_logging` | `false` | Opt-in, redacted debug logging |
 

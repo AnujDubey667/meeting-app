@@ -1,5 +1,7 @@
 # Real-Time Meeting Answer Assistant - configuration
 # Copied/edited freely; all values have code defaults in src/config.py.
+# The in-app Settings window (Ctrl+Alt+,) saves to settings.local.yaml, which
+# overrides this file. Delete settings.local.yaml to go back to these values.
 
 overlay:
   # Position/size on the target monitor (pixels). Placement is deterministic,
@@ -12,6 +14,7 @@ overlay:
   opacity: 0.92         # 0..1 window opacity
   font_point_size: 12
   click_through: false  # start with clicks passing through? (toggle via hotkey in M2)
+  show_usage: true      # last answer's response time + cost, and the session total
 
 stt:
   # Cloud transcription via OpenRouter (audio leaves the machine). Local VAD
@@ -41,6 +44,9 @@ ai:
   max_context_tokens: 2500      # cap on your context/*.md notes (~4 chars/token); warns if cut
   auto_answer: true              # auto-answer when the speaker stops (Ctrl+Alt+Space toggles)
   auto_answer_delay_ms: 900      # how long they must stop talking before it answers
+  # How to spot a question: "model" has the transcription model tag each line
+  # (catches "I'd love to hear how you..."), "keywords" uses free local rules.
+  question_detection: model
 
 screen:
   # Screen analysis: Ctrl+Alt+S grabs the target monitor and asks ai.model about it.

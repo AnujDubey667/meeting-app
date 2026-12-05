@@ -18,6 +18,7 @@ obvious on a shared screen).
 | **Ctrl + Alt + ]** | Next answer (forward; past the newest returns you to live). |
 | **Ctrl + Alt + H** | Hide / show the overlay. |
 | **Ctrl + Alt + T** | Toggle click-through (mouse passes through the panel; toggle off to type/move). |
+| **Ctrl + Alt + ,** | **Open Settings** — models, auto-answer, question detection, appearance, API key. |
 | **Ctrl + Alt + ← ↑ → ↓** | Move the overlay around the screen. |
 | **Ctrl + Shift + E** | **Emergency erase** — instantly wipe transcript, answer, and history, then quit. |
 | **Ctrl + Alt + Q** | Quit the app. |
@@ -27,6 +28,10 @@ obvious on a shared screen).
 - To type, **click-through must be off** (it is by default; toggle with Ctrl + Alt + T).
 - **Esc** clears what you've typed. Pressed again with the box empty, it hides the
   panel (Ctrl + Alt + H brings it back). Esc never quits the app.
+
+### Transcript
+- Lines that look like questions are highlighted with ❓.
+- **Click any line** to answer exactly that line (click-through must be off).
 
 ### The typical interview flow
 1. The interviewer speaks → the transcript panel fills in automatically.
